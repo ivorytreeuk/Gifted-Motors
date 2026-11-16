@@ -462,11 +462,26 @@ function bookingRequest_(req) {
   sh.getRange(sh.getLastRow() + 1, 1, 1, 14).setValues([[id, new Date(), 'New', name, phone, email, vehicle, from, to, days, place, driver, pay, notes]]);
   cache.put('reqs', String(hits + 1), 3600);
   if (NOTIFY_EMAIL) {
+    const dates = Utilities.formatDate(from, tz_(), 'dd MMM yyyy') + ' to ' + Utilities.formatDate(to, tz_(), 'dd MMM yyyy');
+    // 1. Message to the company. Replying to it goes straight to the customer (when they gave an email).
     try {
+      const opts = { name: 'Gifted Motors website' };
+      if (email) opts.replyTo = email;
       MailApp.sendEmail(NOTIFY_EMAIL, 'New booking request ' + id + ' from ' + name,
-        id + '\n' + name + ' · ' + phone + '\n' + vehicle + '\n' + days + ' day(s): ' + Utilities.formatDate(from, tz_(), 'dd MMM yyyy') + ' to ' + Utilities.formatDate(to, tz_(), 'dd MMM yyyy') +
-        '\nPick-up: ' + place + '\nDriver: ' + driver + '\nPayment: ' + pay + (notes ? '\nNotes: ' + notes : ''));
+        id + '\n' + name + ' · ' + phone + (email ? ' · ' + email : '') + '\n' + vehicle + '\n' + days + ' day(s): ' + dates +
+        '\nPick-up: ' + place + '\nDriver: ' + driver + '\nPayment: ' + pay + (notes ? '\nNotes: ' + notes : ''), opts);
     } catch (e) { /* the request is saved; the email is a bonus */ }
+    // 2. Message to the customer, only if they gave an email. Their reply goes to the company.
+    if (email) {
+      try {
+        MailApp.sendEmail(email, 'We have received your booking request ' + id,
+          'Dear ' + name + ',\n\nThank you for choosing Gifted Motors. We have received your request (' + id + '):\n\n' +
+          vehicle + '\n' + days + ' day(s): ' + dates + '\nPick-up: ' + place + '\nDriver: ' + driver + '\nPayment: ' + pay +
+          '\n\nThis is not a confirmed booking yet. Our team will contact you on ' + phone + ' to confirm the details.' +
+          '\n\nKind regards,\nGifted Motors\nWoodlands, Zambia',
+          { name: 'Gifted Motors', replyTo: NOTIFY_EMAIL.split(',')[0].trim() });
+      } catch (e) { /* the request is saved; the email is a bonus */ }
+    }
   }
   return { ok: true, id: id, days: days };
 }
@@ -546,3 +561,57 @@ function saveMonth_(monthKey) {
   if (n > 0) sh.getRange(2, 1, n, 1).getValues().forEach((r, i) => { if (String(r[0]) === key) at = i + 2; });
   sh.getRange(at || sh.getLastRow() + 1, 1, 1, 8).setValues([row]);
 }
+
+// ============================================================================
+// Daily summary email: what was entered on the portal today (sent to NOTIFY_EMAIL)
+// ============================================================================
+
+const SUMMARY_TZ = 'Africa/Lusaka';
+
+function dailySummary_(force) {
+  if (!NOTIFY_EMAIL) return;
+  const day = (v) => (v instanceof Date ? Utilities.formatDate(v, SUMMARY_TZ, 'yyyy-MM-dd') : '');
+  const today = day(new Date());
+  const k = (n) => 'K ' + round2_(n).toFixed(2);
+  const pays = rows_(SHEET.pays, 7).filter((r) => r[0] && day(r[6]) === today);
+  const exps = rows_(SHEET.exp, 9).filter((r) => r[0] && day(r[8]) === today);
+  const hires = rows_(SHEET.hires, 15).filter((r) => r[0] && day(r[14]) === today);
+  const reqs = rows_(SHEET.requests, 14).filter((r) => r[0] && day(r[1]) === today);
+  if (!force && !pays.length && !exps.length && !hires.length && !reqs.length) return;
+
+  const moneyIn = pays.reduce((a, r) => a + (Number(r[4]) || 0), 0);
+  const moneyOut = exps.reduce((a, r) => a + (Number(r[6]) || 0), 0);
+  const owed = fullHires_().reduce((a, h) => a + Math.max(0, balance_(h)), 0);
+  const niceDay = Utilities.formatDate(new Date(), SUMMARY_TZ, 'EEEE d MMMM yyyy');
+
+  let t = 'Gifted Motors daily summary, ' + niceDay + '\n\n';
+  t += 'Money in:  ' + k(moneyIn) + '\nMoney out: ' + k(moneyOut) + '\nNet:       ' + k(moneyIn - moneyOut) + '\n';
+  t += 'Still owed by customers (all hires): ' + k(owed) + '\n';
+
+  t += '\nPAYMENTS TODAY (' + pays.length + ')\n';
+  t += pays.length ? pays.map((r) => '- ' + r[0] + ' ' + r[2] + ' · ' + r[3] + ' · ' + k(Number(r[4]) || 0) + ' (by ' + r[5] + ')').join('\n') : '- none';
+
+  t += '\n\nEXPENSES TODAY (' + exps.length + ')\n';
+  t += exps.length ? exps.map((r) => '- ' + r[0] + ' ' + r[2] + ' · ' + r[3] + (r[4] ? ' · ' + r[4] : '') + ' · ' + k(Number(r[6]) || 0) + ' (by ' + r[7] + ')').join('\n') : '- none';
+
+  t += '\n\nNEW HIRES TODAY (' + hires.length + ')\n';
+  t += hires.length ? hires.map((r) => '- ' + r[0] + ' ' + r[2] + ' · ' + r[4] + ' · ' + r[7] + ' day(s) at ' + k(Number(r[6]) || 0) + ' a day (by ' + r[13] + ')').join('\n') : '- none';
+
+  t += '\n\nNEW WEBSITE BOOKING REQUESTS TODAY (' + reqs.length + ')\n';
+  t += reqs.length ? reqs.map((r) => '- ' + r[0] + ' ' + r[3] + ' · ' + r[4] + ' · ' + r[6]).join('\n') : '- none';
+
+  t += '\n\nFull details are on the Google Sheet.';
+  try {
+    MailApp.sendEmail(NOTIFY_EMAIL, 'Gifted Motors daily summary, ' + Utilities.formatDate(new Date(), SUMMARY_TZ, 'd MMM yyyy'), t, { name: 'Gifted Motors records' });
+  } catch (e) { /* nothing to do */ }
+}
+
+// Run this once to switch the daily email on (every evening at 7pm Zambia time).
+function startDailySummary() {
+  ScriptApp.getProjectTriggers().forEach((t) => { if (t.getHandlerFunction() === 'dailySummary_') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('dailySummary_').timeBased().everyDays(1).atHour(19).inTimezone(SUMMARY_TZ).create();
+  SpreadsheetApp.getActive().toast('Daily summary is on. It is sent every evening at 7pm Zambia time.');
+}
+
+// Run this to send today's summary straight away, as a test.
+function sendSummaryNow() { dailySummary_(true); SpreadsheetApp.getActive().toast("Today's summary has been sent."); }
