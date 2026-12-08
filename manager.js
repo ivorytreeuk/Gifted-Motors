@@ -51,7 +51,7 @@ function overviewView() {
   app.innerHTML = header() + `<main class="page">
     <div class="toolbar"><div><h1>Manager overview</h1><p class="lead">Tap any box or panel to open the full details.</p></div>
       <a class="btn" href="#/m/report" style="display:inline-flex;align-items:center;text-decoration:none">Download financial report</a></div>
-    ${LIVE ? '<div id="revpanel"></div>' : ''}
+    ${LIVE ? '<div id="revpanel"></div><div id="enqpanel"></div>' : ''}
     <div class="card">${rangeControl('o', rng)}<div class="help" style="margin-top:12px">The period applies to money in, money out and the breakdowns. "Still owed" and "Prepaid" always show the position right now.</div></div>
     <div class="stats">
       ${link('#/m/orders', 'stat', `<div class="l">Money in</div><div class="v">${money(A.tin)}</div><div class="go">View all orders →</div>`)}
@@ -76,7 +76,7 @@ function overviewView() {
   </main>`;
   wireHeader();
   wireRange('o', rng, overviewView);
-  if (LIVE) loadReviewPanel();
+  if (LIVE) { loadReviewPanel(); loadEnquiryPanel(); }
   if ($('clear')) $('clear').addEventListener('click', () => { if (confirm('Remove all demo entries from this device?')) { store.set('gm_income', []); store.set('gm_expense', []); overviewView(); } });
 }
 
@@ -270,4 +270,42 @@ async function loadReviewPanel() {
     try { await api('setReview', { clientId: uid(), id: row.dataset.id, status: b.dataset.act }); loadReviewPanel(); }
     catch (e) { if (handleApiError(e)) return; const eb = row.querySelector('.errbox'); eb.hidden = false; eb.textContent = e.message; row.querySelectorAll('button').forEach((x) => { x.disabled = false; }); }
   })));
+}
+
+
+// ---- Website enquiries, grouped by car (live mode only) ----------------------------
+// The website sends the car as "Honda Fit · BSD 9562 ZM". Older requests may have the type only.
+const enqSplit = (v) => { const p = String(v || '').split(' · '); return { type: p[0] || '(no vehicle)', reg: p[1] || '' }; };
+const enqNew = (r) => r.status === 'New';
+function enqByCar(list) {
+  const m = {};
+  list.forEach((r) => { const k = String(r.vehicle || '(no vehicle)'); (m[k] = m[k] || []).push(r); });
+  return Object.keys(m).map((k) => ({ car: k, rows: m[k], fresh: m[k].filter(enqNew).length })).sort((a, b) => b.fresh - a.fresh || b.rows.length - a.rows.length);
+}
+async function loadEnquiryPanel() {
+  const box = $('enqpanel');
+  if (!box) return;
+  let j;
+  try { j = await api('listRequests'); } catch (e) { if (handleApiError(e)) return; box.innerHTML = ''; return; }
+  if (!$('enqpanel')) return;
+  const list = j.requests || [], fresh = list.filter(enqNew);
+  const cars = enqByCar(fresh).slice(0, 6);
+  box.innerHTML = `<a class="card panel enqbox" href="#/m/enquiries"><div class="phead"><h2>Website enquiries</h2><span class="more">See all ${list.length} →</span></div>`
+    + (fresh.length ? `<div class="help" style="margin-bottom:8px">${fresh.length} new enquir${fresh.length === 1 ? 'y' : 'ies'} waiting for a call back</div>` + cars.map((c) => `<div class="mini"><div>${esc(c.car)}<small>latest: ${esc(c.rows[0].name)} · ${esc(fmtDT(c.rows[0].received))}</small></div><b>${c.rows.length}</b></div>`).join('') : '<div class="empty">No new enquiries. Everything has been dealt with.</div>')
+    + '</a>';
+}
+async function enquiriesView() {
+  app.innerHTML = mShell('Website enquiries', 'Booking requests from the website, grouped by the car the customer asked for. Change the status on the Booking requests tab of the Google Sheet.', '<div id="enqbody" class="card"><div class="empty">Loading…</div></div>');
+  wireHeader();
+  if (!LIVE) { $('enqbody').innerHTML = '<div class="empty">Website enquiries only appear once the system is connected to the Google Sheet.</div>'; return; }
+  let j;
+  try { j = await api('listRequests'); } catch (e) { if (handleApiError(e)) return; $('enqbody').innerHTML = `<div class="errbox" role="alert">${esc(e.message)}</div>`; return; }
+  const list = j.requests || [];
+  const groups = enqByCar(list);
+  const fleetCars = FLEET.map((f) => fleetLabel(f));
+  const quiet = fleetCars.filter((c) => !groups.some((g) => g.car === c));
+  $('enqbody').innerHTML = (list.length ? groups.map((g) => `<section class="enqgrp"><div class="phead"><h2>${esc(g.car)}</h2><span class="more">${g.rows.length} enquir${g.rows.length === 1 ? 'y' : 'ies'}${g.fresh ? ` · <b>${g.fresh} new</b>` : ''}</span></div>`
+    + table(['Ref', 'Customer', 'Dates', 'Pick-up', 'Status'], g.rows.map((r) => [esc(r.id) + `<small>${esc(fmtDT(r.received))}</small>`, esc(r.name) + `<small>${esc(r.phone)}${r.email ? ' · ' + esc(r.email) : ''}</small>`, esc(fmtD(r.from)) + ' to ' + esc(fmtD(r.to)) + `<small>${r.days} day${r.days === 1 ? '' : 's'} · ${esc(r.driver)}</small>`, esc(r.place) + (r.notes ? `<small>${esc(r.notes)}</small>` : ''), r.status === 'New' ? '<span class="pill">New</span>' : esc(r.status)])) + '</section>').join('')
+    : '<div class="empty">No website enquiries yet.</div>')
+    + (quiet.length && list.length ? `<div class="help" style="margin-top:12px">No enquiries yet for: ${quiet.map(esc).join(', ')}.</div>` : '');
 }

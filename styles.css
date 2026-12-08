@@ -198,3 +198,5 @@ a.stat:focus-visible,a.panel:focus-visible,.more:focus-visible{outline:3px solid
 .revbtns{display:flex;gap:10px;flex-wrap:wrap}
 .revnone{font-size:15px}
 @media(min-width:700px){.revrow{grid-template-columns:1fr auto;align-items:start}.revrow .errbox{grid-column:1/-1}}
+
+.enqbox{display:block;color:inherit;text-decoration:none}.enqgrp{margin-bottom:22px}.enqgrp small{display:block;color:#4A5876}

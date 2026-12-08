@@ -144,6 +144,7 @@ function handle_(req) {
   switch (action) {
     case 'managerLogin': return managerLogin_(req, sess);
     case 'listReviews': requireManager_(sess); return listReviews_();
+    case 'listRequests': requireManager_(sess); return listRequests_();
     case 'setReview': requireManager_(sess); return once_(req, () => setReview_(sess, req));
     case 'staffData': return staffData_(sess);
     case 'getAll': requireManager_(sess); return getAll_(sess);
@@ -444,8 +445,9 @@ function bookingRequest_(req) {
   const email = String(b.email || '').trim();
   if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) fail_('Please check the email address.');
   const lists = readLists_();
-  const vehicle = String(b.vehicle || '');
-  if (lists.vehicles.indexOf(vehicle) < 0) fail_('Please choose a vehicle from the list.');
+  const vehicle = String(b.vehicle || '').trim();
+  // The website sends "Honda Fit · BSD 9562 ZM" (type, then number plate). Only the type has to be on the Lists tab.
+  if (lists.vehicles.indexOf(vehicle.split(' · ')[0]) < 0) fail_('Please choose a vehicle from the list.');
   const from = parseDate_(b.from, 'pick-up date');
   const to = parseDate_(b.to, 'return date');
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -519,6 +521,14 @@ function publicReviews_() {
   const list = readReviews_().filter((r) => r.status === 'Approved').sort((a, b) => b.ts.localeCompare(a.ts)).slice(0, 50)
     .map((r) => ({ name: r.name, rating: r.rating, about: r.about, text: r.text, date: r.ts.slice(0, 10) }));
   return { ok: true, reviews: list };
+}
+
+function listRequests_() {
+  const rows = rows_(SHEET.requests, REQ_HEAD.length);
+  const fmt = (d) => (d instanceof Date ? Utilities.formatDate(d, tz_(), 'yyyy-MM-dd') : String(d || '').slice(0, 10));
+  const list = rows.map((r) => ({ id: String(r[0]), received: r[1] instanceof Date ? r[1].toISOString() : String(r[1] || ''), status: String(r[2]), name: String(r[3]), phone: String(r[4]), email: String(r[5]), vehicle: String(r[6]), from: fmt(r[7]), to: fmt(r[8]), days: Number(r[9]) || 0, place: String(r[10]), driver: String(r[11]), pay: String(r[12]), notes: String(r[13]) }))
+    .filter((r) => r.id).sort((a, b) => b.received.localeCompare(a.received));
+  return { ok: true, requests: list.slice(0, 300) };
 }
 
 function listReviews_() {

@@ -2,6 +2,7 @@
    so the browser Back button works and managers can open a page straight from a link. */
 
 const MANAGER_PAGES = {
+  'm/enquiries': enquiriesView,
   m: overviewView, 'm/orders': ordersView, 'm/spending': spendingView, 'm/vehicles': vehiclesView,
   'm/prepaid': prepaidView, 'm/owing': owingView, 'm/report': reportView
 };
