@@ -82,20 +82,18 @@ function recent(kind) {
 }
 
 function vehicleSelect(state, noneLabel) {
-  return `<select id="vehicle"><option value="">${noneLabel}</option>${VEHICLES.map((v) => `<option ${state.vehicle === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>`;
+  // One list of real vehicles, shown as "Honda Fit · BSD 9562 ZM". The value is the number plate.
+  const known = FLEET.some((f) => f.reg === state.reg);
+  const old = state.reg && !known ? `<option value="${esc(state.reg)}" selected>${esc((state.vehicle || 'Vehicle') + ' · ' + state.reg)}</option>` : '';
+  return `<select id="vehicle"><option value="">${noneLabel}</option>${FLEET.map((f) => `<option value="${esc(f.reg)}" ${state.reg === f.reg ? 'selected' : ''}>${esc(fleetLabel(f))}</option>`).join('')}${old}</select>`;
 }
-function regField(state, e) {
-  const list = regsFor(state.vehicle || '').map((r) => `<option value="${esc(r)}">`).join('');
-  return `<div id="regbox" ${state.vehicle ? '' : 'hidden'}>${field('reg', 'Registration number (number plate)', 'Type the number plate exactly as it is on the vehicle.',
-    `<input id="reg" type="text" list="regs" autocapitalize="characters" autocomplete="off" placeholder="e.g. ABC 1234" value="${esc(state.reg || '')}"><datalist id="regs">${list}</datalist>`, e.reg)}</div>`;
+// The vehicle type is worked out from the number plate, so there is only one thing to choose.
+const regField = () => '';
+function vehicleOf(plate) {
+  const f = fleetBy(plate);
+  return f ? { vehicle: f.type, reg: f.reg } : { vehicle: '', reg: '' };
 }
-function wireVehicle() {
-  $('vehicle').addEventListener('change', () => {
-    const v = $('vehicle').value;
-    $('regbox').hidden = !v;
-    $('regs').innerHTML = regsFor(v).map((r) => `<option value="${esc(r)}">`).join('');
-  });
-}
+function wireVehicle() {}
 const saveErrorBox = (state) => (state.saveError ? `<div class="errbox" role="alert">${esc(state.saveError)}</div>` : '');
 function setSaving(on) { const b = document.querySelector('#f button[type=submit]'); if (b) { b.disabled = on; b.textContent = on ? 'Saving…' : 'Save'; } }
 
@@ -147,7 +145,7 @@ function newHireFields(s, e) {
       ${field('customer', 'Customer name', 'Who is hiring. Spell it the same way every time.', `<input id="customer" type="text" placeholder="First and last name" value="${esc(s.customer || '')}">`, e.customer)}
     </div>
     ${field('phone', 'Customer phone number', 'A number we can reach the customer on. Include the area code, for example +260 97 123 4567.', `<input id="phone" type="tel" inputmode="tel" autocomplete="off" placeholder="e.g. +260 97 123 4567" value="${esc(s.phone || '')}">`, e.phone)}
-    ${field('vehicle', 'Type of vehicle', 'Which type of vehicle they are hiring. The number plate box appears after you choose.', vehicleSelect(s, 'Choose a vehicle'), e.vehicle)}
+    ${field('vehicle', 'Vehicle (number plate)', 'Choose the exact car they are hiring, by its number plate.', vehicleSelect(s, 'Choose a vehicle'), e.vehicle)}
     ${regField(s, e)}
     <div class="row3">
       ${field('rate', 'Daily rate (K)', 'What it costs to hire this vehicle for one day, in Kwacha.', `<input id="rate" type="number" inputmode="decimal" min="0" value="${esc(s.rate || '')}">`, e.rate)}
@@ -245,13 +243,12 @@ function incomeView(state) {
     $('f').addEventListener('submit', async (ev) => {
       ev.preventDefault();
       if (saving) return;
-      const s = { mode, date: val('date'), customer: val('customer').trim(), phone: val('phone').trim(), vehicle: val('vehicle'), reg: normReg(val('reg')), rate: val('rate'), days: val('days'), paid: val('paid'), prepaid, startDate: prepaid ? val('startDate') : '' };
+      const s = { mode, date: val('date'), customer: val('customer').trim(), phone: val('phone').trim(), ...vehicleOf(val('vehicle')), rate: val('rate'), days: val('days'), paid: val('paid'), prepaid, startDate: prepaid ? val('startDate') : '' };
       const errors = {};
       if (!s.date) errors.date = 'Please pick the date.';
       if (s.customer.length < 2) errors.customer = 'Please type the customer name.';
       if (!phoneOK(s.phone)) errors.phone = 'Please type the customer phone number, using numbers only (a + at the start is fine).';
-      if (!s.vehicle) errors.vehicle = 'Please choose a type of vehicle.';
-      if (s.vehicle && !regOK(s.reg)) errors.reg = 'Please type the registration number (number plate), for example ABC 1234.';
+      if (!s.vehicle) errors.vehicle = 'Please choose the vehicle.';
       if (!(parseFloat(s.rate) > 0)) errors.rate = 'Please type the daily rate, for example 500.';
       if (!(parseFloat(s.days) >= 1)) errors.days = 'Please type how many days.';
       if (s.paid === '' || !(parseFloat(s.paid) >= 0)) errors.paid = 'Please type the amount paid. Type 0 if nothing was paid.';
@@ -314,8 +311,8 @@ function expenseView(state) {
     <div class="grid">
       <form class="card form" id="f" novalidate>
         ${field('date', 'Date', 'The day you paid. It is on the receipt.', `<input id="date" type="date" value="${esc(state.date || today())}">`, e.date)}
-        ${field('what', 'What was it for?', 'A few words so anyone reading the sheet knows what this payment was.', `<input id="what" type="text" placeholder="e.g. Fuel for the Prado" value="${esc(state.what || '')}">`, e.what)}
-        ${field('vehicle', 'Which type of vehicle is it for? (optional)', 'Choose a vehicle if the cost belongs to one. Leave it as it is for general costs like marketing or salaries.', vehicleSelect(state, 'Not for a specific vehicle'), e.vehicle)}
+        ${field('what', 'What was it for?', 'A few words so anyone reading the sheet knows what this payment was.', `<input id="what" type="text" placeholder="e.g. Fuel for the Hilux" value="${esc(state.what || '')}">`, e.what)}
+        ${field('vehicle', 'Which vehicle is it for? (optional)', 'Choose the car (by number plate) if the cost belongs to one. Leave it as it is for general costs like marketing or salaries.', vehicleSelect(state, 'Not for a specific vehicle'), e.vehicle)}
         ${regField(state, e)}
         <div class="row2">
           ${field('category', 'Category', 'Pick the closest one. Not sure? Choose Other.', `<select id="category">${catOpts}</select>`, e.category)}
@@ -338,11 +335,10 @@ function expenseView(state) {
   $('f').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     if (saving) return;
-    const s = { date: val('date'), what: val('what').trim(), vehicle: val('vehicle'), reg: normReg(val('reg')), category: val('category'), amount: val('amount') };
+    const s = { date: val('date'), what: val('what').trim(), ...vehicleOf(val('vehicle')), category: val('category'), amount: val('amount') };
     const errors = {};
     if (!s.date) errors.date = 'Please pick the date.';
     if (s.what.length < 2) errors.what = 'Please say what it was for.';
-    if (s.vehicle && !regOK(s.reg)) errors.reg = 'Please type the registration number (number plate), for example ABC 1234.';
     if (!s.category) errors.category = 'Please choose a category.';
     if (!(parseFloat(s.amount) > 0)) errors.amount = 'Please type the amount, for example 250.';
     if (Object.keys(errors).length) return expenseView({ ...s, errors, clientId });

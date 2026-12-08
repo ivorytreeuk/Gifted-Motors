@@ -43,7 +43,7 @@ function managerGate(msg) {
 function overviewView() {
   const A = aggregate(rng);
   const cats = Object.keys(A.byCat).map((k) => [k, A.byCat[k].total]).sort((a, b) => b[1] - a[1]);
-  const vehs = Object.keys(A.byVeh).map((k) => [k, A.byVeh[k].total]).sort((a, b) => b[1] - a[1]);
+  const vehs = Object.keys(A.byPlate).map((k) => [k, A.byPlate[k].total]).sort((a, b) => b[1] - a[1]);
   const owing = A.all.filter((h) => h.balance > 0.005).sort((a, b) => b.balance - a.balance).slice(0, 5);
   const pre = A.awaiting.slice().sort((a, b) => a.startDate.localeCompare(b.startDate)).slice(0, 5);
   const latest = A.L.slice().sort((a, b) => String(b.ts).localeCompare(String(a.ts))).slice(0, 8);
@@ -92,14 +92,14 @@ function ordersView() {
         ${field('otype', 'Type', '', sel('otype', [['', 'Everything'], ['New hire', 'New hire'], ['Prepayment', 'Prepayment'], ['Balance payment', 'Balance payment'], ['Expense', 'Expense']], ordF.type))}
         ${field('oby', 'Entered by', '', sel('oby', [['', 'Everyone']].concat(staff.map((s) => [s, s])), ordF.by))}
       </div>
-      ${field('ove', 'Vehicle', '', sel('ove', [['', 'All vehicles']].concat(VEHICLES.map((v) => [v, v])), ordF.vehicle))}
+      ${field('ove', 'Vehicle', '', sel('ove', [['', 'All vehicles']].concat(FLEET.map((f) => [f.reg, fleetLabel(f)])), ordF.vehicle))}
       <div><button class="btn small ghost" id="oclear" type="button">Clear filters</button></div>
     </div>
     <div class="card" id="res"></div>`);
   wireHeader();
   const update = () => {
     const q = ordF.q.trim().toLowerCase();
-    const rows = ledger().filter((x) => inRange(x.date, ordRng) && (!ordF.type || x.type === ordF.type) && (!ordF.by || x.by === ordF.by) && (!ordF.vehicle || x.vehicle === ordF.vehicle)
+    const rows = ledger().filter((x) => inRange(x.date, ordRng) && (!ordF.type || x.type === ordF.type) && (!ordF.by || x.by === ordF.by) && (!ordF.vehicle || x.reg === ordF.vehicle)
       && (!q || [x.ref, x.details, x.phone, x.vehicle, x.reg, x.category, x.by, x.type].join(' ').toLowerCase().indexOf(q) >= 0));
     const tin = sum(rows.filter((x) => x.dir === 'in'), (x) => x.amount), tout = sum(rows.filter((x) => x.dir === 'out'), (x) => x.amount);
     $('res').innerHTML = `<div class="reshead"><div><b>${rows.length}</b> entr${rows.length === 1 ? 'y' : 'ies'} · ${esc(rangeLabel(ordRng))}</div><button class="btn small ghost" id="ocsv" type="button">Download these rows (CSV)</button></div>`
@@ -158,7 +158,7 @@ function vehiclesView() {
   wireHeader();
   const draw = () => {
     const A = aggregate(rng);
-    const names = unique(VEHICLES.concat(Object.keys(A.byVeh)).concat(A.outs.map((x) => x.vehicle)));
+    const names = unique(FLEET.map((f) => f.type).concat(Object.keys(A.byVeh)).concat(A.outs.map((x) => x.vehicle)));
     const rowFor = (name) => {
       const hh = A.hr.filter((h) => h.vehicle === name);
       const recv = (A.byVeh[name] || {}).total || 0;
@@ -173,22 +173,22 @@ function vehiclesView() {
     A.outs.forEach((x) => { if (x.vehicle) slot(x.reg, x.vehicle).cost += x.amount; });
     A.hr.forEach((h) => { const s = slot(h.reg, h.vehicle); s.n++; s.days += h.days; });
     const prow = Object.keys(plates).map((k) => plates[k]).sort((a, b) => b.recv - a.recv);
-    const best = rows[0];
+    const best = prow[0];
     $('vhbody').innerHTML = `
-      <div class="stats">${stat('Money received', money(A.tin), 'dark')}${stat('Hires in this period', A.hr.length)}${stat('Days hired', sum(A.hr, (h) => h.days))}${stat('Top earner', best && best.recv > 0 ? esc(best.name) : '—', '', best && best.recv > 0 ? money(best.recv) + ' · ' + pct(best.recv, A.tin) : '')}</div>
+      <div class="stats">${stat('Money received', money(A.tin), 'dark')}${stat('Hires in this period', A.hr.length)}${stat('Days hired', sum(A.hr, (h) => h.days))}${stat('Top earner', best && best.recv > 0 ? esc(best.veh + ' · ' + best.reg) : '—', '', best && best.recv > 0 ? money(best.recv) + ' · ' + pct(best.recv, A.tin) : '')}</div>
       <div class="cols">
-        <section class="card"><h2>Share of money received</h2>${donut(rows.filter((r) => r.recv > 0).map((r) => ({ label: r.name, value: r.recv })), 'Pie chart of money received by vehicle')}</section>
-        <section class="card"><h2>Money received by vehicle</h2>${hbars(rows.filter((r) => r.recv > 0).map((r) => [r.name, r.recv]), '')}</section>
+        <section class="card"><h2>Share of money received</h2>${donut(prow.filter((r) => r.recv > 0).map((r) => ({ label: r.veh + ' · ' + r.reg, value: r.recv })), 'Pie chart of money received by number plate')}</section>
+        <section class="card"><h2>Money received by number plate</h2>${hbars(prow.filter((r) => r.recv > 0).map((r) => [r.veh + ' · ' + r.reg, r.recv]), '')}</section>
       </div>
       <section class="card"><h2>By type of vehicle</h2>${table(['Vehicle', 'Hires|r', 'Days|r', 'Money received|r', 'Still owed|r', 'Costs recorded|r', 'Net|r'], rows.map((r) => [esc(r.name), r.n, r.days, money(r.recv), money(r.owed), money(r.cost), `<b>${money(r.net)}</b>`]),
         ['<b>Total</b>', `<b>${sum(rows, (r) => r.n)}</b>`, `<b>${sum(rows, (r) => r.days)}</b>`, `<b>${money(sum(rows, (r) => r.recv))}</b>`, `<b>${money(sum(rows, (r) => r.owed))}</b>`, `<b>${money(sum(rows, (r) => r.cost))}</b>`, `<b>${money(sum(rows, (r) => r.net))}</b>`])}
         <div class="help" style="margin-top:10px">Costs recorded means expenses staff linked to a vehicle. Costs not linked to any vehicle (${money(unlinked)}) are left out of this table.</div></section>
       <section class="card"><h2>By number plate</h2>${prow.length ? table(['Registration', 'Vehicle', 'Hires|r', 'Days|r', 'Money received|r', 'Costs recorded|r', 'Net|r'], prow.map((r) => [`<b>${esc(r.reg)}</b>`, esc(r.veh), r.n, r.days, money(r.recv), money(r.cost), `<b>${money(r.recv - r.cost)}</b>`])) : noRows}</section>
       <section class="card form"><h2>Hires in this period</h2>
-        ${field('vhv', 'Show hires for', '', sel('vhv', [['', 'All vehicles']].concat(VEHICLES.map((v) => [v, v])), vhF.vehicle))}
+        ${field('vhv', 'Show hires for', '', sel('vhv', [['', 'All vehicles']].concat(FLEET.map((f) => [f.reg, fleetLabel(f)])), vhF.vehicle))}
         <div id="vhlist"></div></section>`;
     const list = () => {
-      const hh = A.hr.filter((h) => !vhF.vehicle || h.vehicle === vhF.vehicle).sort((a, b) => b.date.localeCompare(a.date));
+      const hh = A.hr.filter((h) => !vhF.vehicle || h.reg === vhF.vehicle).sort((a, b) => b.date.localeCompare(a.date));
       $('vhlist').innerHTML = hh.length ? table(['Booking', 'Date', 'Customer', 'Vehicle', 'Days|r', 'Total|r', 'Paid|r', 'Owed|r'], hh.map((h) => [esc(h.id) + (h.prepaid ? ' ' + pill('Prepaid', 'pre') : ''), esc(fmtD(h.date)), esc(h.customer), vehCell(h.vehicle, h.reg), h.days, money(h.total), money(h.paid), money(Math.max(0, h.balance))]),
         ['', '', '', '<b>Total</b>', `<b>${sum(hh, (h) => h.days)}</b>`, `<b>${money(sum(hh, (h) => h.total))}</b>`, `<b>${money(sum(hh, (h) => h.paid))}</b>`, `<b>${money(sum(hh, (h) => Math.max(0, h.balance)))}</b>`]) : noRows;
     };

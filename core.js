@@ -22,6 +22,19 @@ let VEHICLES = [
   'Toyota Hiace van',
   'Toyota Alphard / Vellfire'
 ];
+// Every vehicle on the road, with its number plate. Staff choose from this list.
+// To add or change a vehicle later, edit this list (type must match a name in VEHICLES above).
+const FLEET = [
+  { type: 'Honda Fit', reg: 'BSD 9562 ZM' },
+  { type: 'Honda Fit', reg: 'CAL 3159 ZM' },
+  { type: 'Honda Fit', reg: 'AIG 8028 ZM' },
+  { type: 'Toyota Alphard / Vellfire', reg: 'CAJ 1019 ZM' },
+  { type: 'Toyota Hiace van', reg: 'CAF 4064 ZM' },
+  { type: 'Toyota Hilux', reg: 'CAN 3888 ZM' }
+];
+const fleetLabel = (f) => f.type + ' · ' + f.reg;
+const fleetBy = (reg) => FLEET.filter((f) => f.reg === reg)[0];
+const vehKey = (v, reg) => (reg ? (v || 'Vehicle') + ' · ' + reg : (v || '(no vehicle)'));
 let CATEGORIES = ['Fuel', 'Mechanic and repairs', 'Drivers', 'Marketing', 'Salaries', 'Other'];
 const DEMO_PASSWORDS = { staff: 'staff', manager: 'manager' };
 // -------------------------------------------------------------------------
@@ -153,13 +166,13 @@ function aggregate(r) {
   const all = hires();
   const L = ledger().filter((x) => inRange(x.date, r));
   const ins = L.filter((x) => x.dir === 'in'), outs = L.filter((x) => x.dir === 'out');
-  const byCat = {}, byVeh = {}, inM = {}, outM = {};
+  const byCat = {}, byVeh = {}, byPlate = {}, inM = {}, outM = {};
   outs.forEach((x) => { const c = byCat[x.category] || (byCat[x.category] = { n: 0, total: 0 }); c.n++; c.total += x.amount; outM[monthKey(x.date)] = (outM[monthKey(x.date)] || 0) + x.amount; });
-  ins.forEach((x) => { const v = byVeh[x.vehicle] || (byVeh[x.vehicle] = { n: 0, total: 0 }); v.n++; v.total += x.amount; inM[monthKey(x.date)] = (inM[monthKey(x.date)] || 0) + x.amount; });
+  ins.forEach((x) => { const pk = vehKey(x.vehicle, x.reg); const pv = byPlate[pk] || (byPlate[pk] = { n: 0, total: 0 }); pv.n++; pv.total += x.amount; const v = byVeh[x.vehicle] || (byVeh[x.vehicle] = { n: 0, total: 0 }); v.n++; v.total += x.amount; inM[monthKey(x.date)] = (inM[monthKey(x.date)] || 0) + x.amount; });
   const hr = all.filter((h) => inRange(h.date, r));
   const awaiting = all.filter((h) => h.prepaid && h.startDate >= today());
   return {
-    all, L, ins, outs, hr, awaiting, byCat, byVeh, inM, outM,
+    all, L, ins, outs, hr, awaiting, byCat, byVeh, byPlate, inM, outM,
     tin: sum(ins, (x) => x.amount), tout: sum(outs, (x) => x.amount),
     owed: sum(all.filter((h) => h.balance > 0.005), (h) => h.balance),
     held: sum(awaiting, (h) => h.paid)

@@ -34,7 +34,7 @@ function reportHTML(r) {
   const qrows = Object.keys(qmap).map((k) => qmap[k]);
 
   const cats = Object.keys(A.byCat).map((k) => ({ k, n: A.byCat[k].n, total: A.byCat[k].total })).sort((a, b) => b.total - a.total);
-  const vehs = Object.keys(A.byVeh).map((k) => ({ k, n: A.byVeh[k].n, total: A.byVeh[k].total })).sort((a, b) => b.total - a.total);
+  const vehs = Object.keys(A.byPlate).map((k) => ({ k, n: A.byPlate[k].n, total: A.byPlate[k].total })).sort((a, b) => b.total - a.total);
   const days = sum(A.hr, (h) => h.days), booked = sum(A.hr, (h) => h.total);
   const open = A.all.filter((h) => h.balance > 0.005).sort((a, b) => b.balance - a.balance);
   const pre = A.awaiting.slice().sort((a, b) => a.startDate.localeCompare(b.startDate));
@@ -89,7 +89,7 @@ function reportHTML(r) {
       <div class="help" style="margin-top:8px">A quarter at the start or end of the period may be partial.</div>
     </div>
     <div class="rsec cols2">
-      <div><h2>Money received by vehicle</h2>${vehs.length ? table(['Vehicle', 'Payments|r', 'Received|r', 'Share|r'], vehs.map((v) => [esc(v.k), v.n, money(v.total), pct(v.total, A.tin)])) : '<div class="empty">No income in this period.</div>'}${donut(vehs.map((v) => ({ label: v.k, value: v.total })), 'Pie chart of money received by vehicle')}</div>
+      <div><h2>Money received by vehicle</h2>${vehs.length ? table(['Vehicle and number plate', 'Payments|r', 'Received|r', 'Share|r'], vehs.map((v) => [esc(v.k), v.n, money(v.total), pct(v.total, A.tin)])) : '<div class="empty">No income in this period.</div>'}${donut(vehs.map((v) => ({ label: v.k, value: v.total })), 'Pie chart of money received by vehicle')}</div>
       <div><h2>Money spent by category</h2>${cats.length ? table(['Category', 'Entries|r', 'Spent|r', 'Share|r'], cats.map((c) => [esc(c.k), c.n, money(c.total), pct(c.total, A.tout)])) : '<div class="empty">No spending in this period.</div>'}${donut(cats.map((c) => ({ label: c.k, value: c.total })), 'Pie chart of spending by category')}</div>
     </div>
     <div class="rsec">
